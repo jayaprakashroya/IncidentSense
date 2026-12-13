@@ -1,0 +1,2 @@
+export { IncidentsPage } from '../AdvancedPages';
+

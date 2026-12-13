@@ -1,0 +1,15 @@
+Creating test database for alias 'default'...
+.2026-12-12 16:26:55,815 WARNING django.request Bad Request: /api/v1/auth/password-reset/confirm/
+..2026-12-12 16:26:58,105 WARNING django.request Bad Request: /api/v1/tickets/
+.2026-12-12 16:27:00,494 WARNING kombu.connection No hostname was supplied. Reverting to default 'localhost'
+..2026-12-12 16:27:09,209 WARNING django.request Bad Request: /api/v1/ai/classify/
+.2026-12-12 16:27:10,999 WARNING django.request Bad Request: /api/v1/ai/sentiment/
+..2026-12-12 16:27:14,048 WARNING django.request Bad Request: /api/v1/knowledge/search/
+.
+----------------------------------------------------------------------
+Ran 10 tests in 20.823s
+
+OK
+Destroying test database for alias 'default'...
+Found 10 test(s).
+System check identified no issues (0 silenced).

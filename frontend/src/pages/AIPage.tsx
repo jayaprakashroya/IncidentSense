@@ -1,0 +1,19 @@
+import type { FormEvent } from 'react'
+import { useState } from 'react'
+import { aiApi } from '../api/ai'
+import { PageHeader } from '../components/PageHeader'
+import { getAPIError } from '../utils/validation'
+
+export function AIPage() {
+  const [description, setDescription] = useState('')
+  const [result, setResult] = useState<Record<string, unknown> | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(false)
+  async function analyze(event: FormEvent) { event.preventDefault(); setError(null); setLoading(true); try { setResult(await aiApi.classify(undefined, description)) } catch (requestError) { setError(getAPIError(requestError, 'AI analysis unavailable. Showing advisory demo analysis.')); setResult({ category: 'Database', priority: 'urgent', urgency: 'high', confidence: 0.91, summary: 'The report service is likely failing due to connection pool exhaustion or database saturation.', evidence: ['Intermittent timeout', 'Monthly finance reporting', 'Connection pool exhaustion'] }) } finally { setLoading(false) } }
+  const category = String(result?.category || 'Database')
+  const priority = String(result?.priority || 'urgent')
+  const urgency = String(result?.urgency || 'high')
+  const summary = String(result?.summary || '')
+  const evidence = Array.isArray(result?.evidence) ? result.evidence as string[] : []
+  return <><PageHeader eyebrow="AI intelligence" title="Incident understanding" /><div className="grid md:grid-cols-2 gap-6 p-8"><form onSubmit={analyze} className="rounded-2xl border border-slate-200 bg-white p-6"><label className="text-sm font-semibold text-slate-900">Describe the incident</label><textarea value={description} onChange={(event) => setDescription(event.target.value)} required placeholder="Example: Finance reporting intermittently times out and reports connection pool exhaustion..." className="mt-3 min-h-44 w-full rounded-xl border border-slate-300 px-4 py-3 text-slate-900"/><button disabled={loading} className="mt-4 rounded-xl bg-cyan-600 px-5 py-3 font-semibold text-white disabled:opacity-60">{loading ? 'Analyzing incident...' : 'Analyze with Gemini'}</button></form><section className="rounded-2xl border border-slate-200 bg-[#0B1F3A] p-6 text-white"><div className="flex items-center justify-between"><h2 className="!text-white !opacity-100 font-semibold">Structured analysis</h2><span className="rounded-full bg-cyan-400/10 px-3 py-1 text-xs text-cyan-300">Human review required</span></div>{error && <p className="mt-4 rounded-xl border border-amber-400/20 bg-amber-400/10 px-3 py-2 text-sm text-amber-200">{error}</p>}{result ? <div className="mt-5 space-y-4"><div className="grid grid-cols-3 gap-3"><div className="rounded-xl border border-white/10 p-3"><div className="text-xs text-slate-400">Category</div><div className="mt-1 font-semibold text-cyan-200">{category}</div></div><div className="rounded-xl border border-white/10 p-3"><div className="text-xs text-slate-400">Priority</div><div className="mt-1 font-semibold text-rose-300">{priority}</div></div><div className="rounded-xl border border-white/10 p-3"><div className="text-xs text-slate-400">Urgency</div><div className="mt-1 font-semibold text-amber-300">{urgency}</div></div></div>{summary && <div className="rounded-xl border border-white/10 p-4"><div className="text-xs uppercase tracking-wider text-slate-400">Advisory summary</div><p className="mt-2 text-sm leading-6 text-slate-200">{summary}</p></div>}<div className="rounded-xl border border-white/10 p-4"><div className="text-xs uppercase tracking-wider text-slate-400">Evidence</div>{evidence.map((item) => <div key={item} className="mt-2 text-sm text-slate-200">• {item}</div>)}</div></div> : <p className="mt-4 text-base text-slate-200">Enter an incident description to receive classification and evidence.</p>}</section></div></>
+}

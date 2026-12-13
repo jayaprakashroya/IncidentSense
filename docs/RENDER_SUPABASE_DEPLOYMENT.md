@@ -1,0 +1,238 @@
+# Render + Supabase + Upstash Deployment
+
+This deployment is easier than Oracle, but is not lifetime-free. Free services may sleep, expire, have usage limits, or require later upgrades.
+
+## Architecture
+
+```text
+Vercel or Cloudflare Pages
+        |
+        v
+Render Django/Daphne Web Service
+        |\
+        | +-- Supabase PostgreSQL + pgvector
+        | +-- Upstash Redis for Channels and Celery
+        | +-- Cloudflare R2 for files
+        +-- Gemini API
+
+Render Celery Worker
+Render Celery Beat
+```
+
+## Services to Create
+
+1. Supabase project for PostgreSQL and pgvector.
+2. Upstash database for Redis.
+3. Cloudflare R2 bucket and API token.
+4. Render account and backend/worker services.
+5. Vercel account or Cloudflare Pages project for React.
+6. Gemini API key.
+7. Optional SMTP account.
+
+## 1. Supabase
+
+Create a project and obtain the **direct PostgreSQL connection URL**.
+
+In Supabase SQL Editor, run:
+
+```sql
+create extension if not exists vector;
+```
+
+If the extension is unavailable or you do not have permission, ask Supabase support or use a PostgreSQL provider that exposes pgvector.
+
+The `DATABASE_URL` format should resemble:
+
+```text
+postgresql://postgres:<password>@db.<project>.supabase.co:5432/postgres
+```
+
+Django currently forces SSL mode, which is suitable for Supabase.
+
+Run migrations after the backend is deployed:
+
+```bash
+python manage.py migrate
+```
+
+The existing migration creates or enables pgvector.
+
+## 2. Upstash Redis
+
+Create a Redis database in the region closest to Render.
+
+Copy the TLS Redis URL. It usually resembles:
+
+```text
+rediss://default:<password>@<host>:6379
+```
+
+Use this value for:
+
+- `REDIS_URL`
+- Channels Redis
+- Celery broker
+- Celery result backend
+
+## 3. Supabase Storage
+
+Create a private storage bucket in the Supabase dashboard, for example `incident-sense-files`.
+
+Supabase Storage exposes an S3-compatible protocol for server-side access. In the Supabase project, open the S3 settings or Storage settings and create S3 access keys.
+
+Required values:
+
+```text
+SUPABASE_STORAGE_BUCKET_NAME
+SUPABASE_S3_ENDPOINT_URL
+SUPABASE_S3_REGION=us-east-1
+AWS_ACCESS_KEY_ID
+AWS_SECRET_ACCESS_KEY
+AWS_S3_SIGNATURE_VERSION=s3v4
+AWS_S3_ADDRESSING_STYLE=path
+```
+
+The endpoint normally resembles:
+
+```text
+https://PROJECT_REF.storage.supabase.co/storage/v1/s3
+```
+
+The bucket must be created before uploading files. Public bucket access is not required; application downloads use the private S3-compatible backend.
+
+Cloudflare R2 and AWS S3 remain optional alternatives supported through the existing `AWS_STORAGE_BUCKET_NAME`, `AWS_S3_REGION_NAME`, and `AWS_S3_ENDPOINT_URL` settings.
+
+## 4. Render Backend
+
+A `render.yaml` blueprint has been added to the repository.
+
+Before deployment:
+
+1. Push the repository to GitHub or GitLab.
+2. Open Render.
+3. Select **New > Blueprint**.
+4. Connect the repository.
+5. Apply `render.yaml`.
+6. Replace every `sync: false` environment value.
+7. Set `DJANGO_ALLOWED_HOSTS` to the Render hostname and any custom domain.
+8. Set `CORS_ALLOWED_ORIGINS` to the exact Vercel/frontend URL.
+
+Example environment values:
+
+```text
+DJANGO_ALLOWED_HOSTS=incidentsense-backend.onrender.com
+CORS_ALLOWED_ORIGINS=https://incidentsense.vercel.app
+DATABASE_URL=postgresql://...
+REDIS_URL=rediss://...
+GEMINI_API_KEY=...
+SUPABASE_STORAGE_BUCKET_NAME=incident-sense-files
+SUPABASE_S3_ENDPOINT_URL=https://PROJECT_REF.storage.supabase.co/storage/v1/s3
+SUPABASE_S3_REGION=us-east-1
+AWS_ACCESS_KEY_ID=...
+AWS_SECRET_ACCESS_KEY=...
+AWS_S3_SIGNATURE_VERSION=s3v4
+AWS_S3_ADDRESSING_STYLE=path
+```
+
+Render web start command uses the Dockerfile, which runs Daphne.
+
+After first deployment, run migrations using Render Shell:
+
+```bash
+python manage.py migrate --noinput
+python manage.py collectstatic --noinput
+```
+
+A free web service may sleep after inactivity. This can affect API startup and WebSocket availability.
+
+## 5. Render Celery Services
+
+The blueprint creates:
+
+- `incidentsense-celery`: Celery worker
+- `incidentsense-celery-beat`: Database-backed Celery Beat scheduler
+
+Use the same `DATABASE_URL` and `REDIS_URL` for every service.
+
+Before relying on Celery:
+
+- Configure the same JWT/Django secret on all backend and worker services.
+- Configure R2/Gemini values on services that need them.
+- Confirm the worker connects to Upstash.
+
+## 6. Vercel Frontend
+
+In Vercel:
+
+1. Import the repository.
+2. Set **Root Directory** to `frontend`.
+3. Set **Framework Preset** to Vite.
+4. Set build command to `npm run build`.
+5. Set output directory to `dist`.
+
+Environment variables:
+
+```text
+VITE_API_BASE_URL=https://incidentsense-backend.onrender.com/api/v1
+VITE_WS_HOST=incidentsense-backend.onrender.com
+```
+
+`vercel.json` already configures React Router fallback routes.
+
+After deployment, add the Vercel hostname to Django `CORS_ALLOWED_ORIGINS`.
+
+## 7. Gemini
+
+Set:
+
+```text
+GEMINI_API_KEY=<key>
+GEMINI_MODEL=gemini-2.5-flash
+```
+
+Gemini free quotas are provider-dependent and should be checked regularly.
+
+## 8. SMTP
+
+Set the SMTP host, port, username, password, and sender address on the backend and worker if email delivery is required.
+
+## 9. DNS and HTTPS
+
+Render and Vercel provide HTTPS automatically.
+
+If using a custom domain:
+
+1. Add it in Render and Vercel.
+2. Create their required DNS records.
+3. Add the custom frontend URL to Django CORS settings.
+4. Add the backend Render hostname or custom domain to Django allowed hosts.
+
+## 10. Deployment Verification
+
+Check:
+
+```text
+Frontend loads
+Login works
+API returns no CORS errors
+Organization switching works
+Ticket creation works
+WebSocket connects
+Celery worker is online
+Celery Beat starts
+pgvector migration succeeds
+R2 upload/download works
+Email delivery works
+```
+
+## Important Free-Plan Limitations
+
+- Render free web and worker services may sleep or stop.
+- Render free workers can have limited runtime and usage.
+- Supabase free database limits, inactivity behavior, and storage limits apply.
+- Upstash Redis free limits apply.
+- R2 free storage limits apply; egress rules and provider changes may apply.
+- Gemini free quotas apply.
+- Vercel free usage limits apply.
+
+Rotate the existing local/API credentials before production deployment. The repository should never contain real `.env` values.
